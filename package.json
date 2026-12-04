@@ -1,0 +1,22 @@
+{
+  "name": "yt-essential-downloader",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Extract YouTube essentials and download them as a ZIP. Runs on Cloudflare Workers.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail"
+  },
+  "dependencies": {
+    "fflate": "0.8.2"
+  },
+  "devDependencies": {
+    "wrangler": "^4.40.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261201.1": true
+  }
+}

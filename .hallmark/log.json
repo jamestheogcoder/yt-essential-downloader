@@ -1,0 +1,26 @@
+[
+ {
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "rim",
+  "genre": "modern-minimal",
+  "axes": "dark/grotesk-sans/warm",
+  "hero": "none, workbench first",
+  "nav": "top bar, wordmark left and one status line right",
+  "footer": "colophon",
+  "imagery": "live thumbnail from the extracted video",
+  "photos": [],
+  "sections": [
+   "input panel",
+   "result well",
+   "colophon"
+  ],
+  "signature": "the live file manifest beside the timestamped transcript",
+  "entry": "paste link to zip",
+  "fingerprint": "workbench, dark hairline well, mono measurements",
+  "waived": [],
+  "prompt": "free YouTube thumbnail/title/description/transcript ZIP downloader on Cloudflare",
+  "date": "2026-12-04",
+  "mode": "build"
+ }
+]

@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>yt essentials, download video essentials as a zip</title>
+  <meta name="description" content="Pull a YouTube thumbnail, title, description and timestamped transcript, then download them together as one zip.">
+  <link rel="icon" href="data:,">
+  <link rel="preconnect" href="https://api.fontshare.com">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://api.fontshare.com/v2/css?f[]=switzer@400,500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <div class="container topbar__inner">
+      <a class="wordmark" href="/" aria-label="yt essentials home">yt essentials</a>
+      <p class="topbar__note">free to use, nothing stored</p>
+    </div>
+  </header>
+
+  <main id="main" class="container">
+    <div class="workbench">
+      <section class="panel" aria-labelledby="form-title">
+        <h1 id="form-title">Take the essentials from a video.</h1>
+        <p class="lead">Paste a YouTube link, choose what to keep, get one archive.</p>
+
+        <form id="extract-form" data-endpoint="/api/video" novalidate>
+          <div class="field">
+            <label for="video-url">Video URL</label>
+            <div class="field__row">
+              <input id="video-url" name="url" class="input" type="url" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://www.youtube.com/watch?v=…" aria-describedby="url-help" aria-required="true" required>
+              <button id="extract-btn" class="btn btn--primary" type="submit">Extract</button>
+            </div>
+            <p id="url-help" class="field__help" aria-live="polite"></p>
+          </div>
+
+          <div class="field">
+            <label for="language">Transcript language</label>
+            <select id="language" name="lang" class="input select" disabled aria-describedby="language-help">
+              <option value="">First available</option>
+            </select>
+            <p id="language-help" class="field__help">Languages appear once the video has been read.</p>
+          </div>
+
+          <fieldset class="choices">
+            <legend>Include in archive</legend>
+            <label class="choice"><input type="checkbox" name="part" value="thumbnail" checked><span>Thumbnail</span><span class="choice__ext">jpg</span></label>
+            <label class="choice"><input type="checkbox" name="part" value="title" checked><span>Title</span><span class="choice__ext">txt</span></label>
+            <label class="choice"><input type="checkbox" name="part" value="description" checked><span>Description</span><span class="choice__ext">txt</span></label>
+            <label class="choice"><input type="checkbox" name="part" value="transcript" checked><span>Transcript</span><span class="choice__ext">txt</span></label>
+            <label class="choice"><input type="checkbox" name="part" value="srt" checked><span>Subtitles</span><span class="choice__ext">srt</span></label>
+          </fieldset>
+
+          <button id="download-btn" class="btn btn--quiet" type="button" disabled>Download .zip</button>
+        </form>
+
+        <p class="note">The archive is assembled in your browser. Caption tracks are used only when YouTube offers them.</p>
+      </section>
+
+      <section class="result" aria-labelledby="result-title">
+        <h2 id="result-title" class="visually-hidden">Extracted essentials</h2>
+
+        <div class="state state--empty" data-state="empty">
+          <p class="state__head">Your archive starts here.</p>
+          <p class="state__line">The thumbnail, title, description and a transcript with timestamps, held in one place before you download.</p>
+          <ul class="filelist">
+            <li>thumbnail.jpg</li>
+            <li>title.txt</li>
+            <li>description.txt</li>
+            <li>transcript.txt</li>
+            <li>transcript.srt</li>
+          </ul>
+          <p class="state__foot">Paste a link to fill these slots.</p>
+        </div>
+
+        <div class="state state--loading" data-state="loading" hidden>
+          <div class="skeleton skeleton--image"></div>
+          <div class="skeleton skeleton--line"></div>
+          <div class="skeleton skeleton--line skeleton--short"></div>
+          <div class="skeleton skeleton--row"></div>
+          <div class="skeleton skeleton--row"></div>
+          <div class="skeleton skeleton--row"></div>
+          <p class="state__foot">Reading the video and its caption track…</p>
+        </div>
+
+        <div class="state state--error" data-state="error" hidden>
+          <p class="state__head" id="error-text">Extraction failed.</p>
+          <p class="state__line">Check the link or try again in a minute.</p>
+          <button id="retry" class="btn btn--quiet" type="button">Try again</button>
+        </div>
+
+        <div class="state state--full" data-state="full" hidden>
+          <figure class="preview" data-slot="preview">
+            <figcaption class="preview__meta" data-keep>
+              <span id="video-id"></span>
+              <span id="duration"></span>
+              <span id="caption-lang"></span>
+            </figcaption>
+          </figure>
+          <h3 id="video-title"></h3>
+          <p id="video-desc" class="description"></p>
+          <div class="transcript" role="region" aria-label="Transcript with timestamps" tabindex="0">
+            <ol id="transcript-lines"></ol>
+          </div>
+          <p id="no-transcript" class="note" hidden>No captions were offered for this video. The other files are still ready.</p>
+          <p id="extraction-notice" class="note" hidden></p>
+          <ul class="manifest" id="manifest" aria-label="Files in the archive"></ul>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer__inner">
+      <p class="footer__wordmark">yt essentials</p>
+      <p class="footer__line">Reads public video metadata and captions. Runs on Cloudflare Workers.</p>
+    </div>
+  </footer>
+
+  <script src="/vendor/fflate.js" defer></script>
+  <script src="/app.js" type="module" defer></script>
+</body>
+</html>
