@@ -3,6 +3,7 @@ const INNERTUBE_KEY = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
 const NEXT_ENDPOINT = `https://www.youtube.com/youtubei/v1/next?key=${INNERTUBE_KEY}&prettyPrint=false`;
 const MAX_COMMENT_PAGES = 2;
 const MAX_REPLY_THREADS = 8;
+const QUESTION_RE = /\?|\b(what|which|how|when|where|why|who|need|needed|required|requirements?|documents?|salary|fee|fees|apply|application|eligib\w*|last date|deadline)\b/i;
 const CAPTION_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/85.0.4183.83 Safari/537.36,gzip(gfe)';
 const PLAYER_CLIENTS = [
   {
@@ -24,7 +25,7 @@ const PLAYER_CLIENTS = [
     extra: {},
   },
 ];
-const CACHE_NAME = 'yt-essentials-v9';
+const CACHE_NAME = 'yt-essentials-v11';
 const TTL_MS = 6 * 60 * 60 * 1000;
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
@@ -433,11 +434,19 @@ async function buildComments(id, channelId) {
   }
 
   const withReplies = top.filter((comment) => comment.replyCount > 0 || comment.replyToken);
+  // YouTube only reveals who replied after a thread is opened, so check the
+  // question-like comments first to make the limited thread budget count.
+  withReplies.sort((a, b) => {
+    const questionDiff = Number(QUESTION_RE.test(b.text)) - Number(QUESTION_RE.test(a.text));
+    return questionDiff || (b.replyCount || 0) - (a.replyCount || 0);
+  });
   const candidates = withReplies.slice(0, MAX_REPLY_THREADS);
   const pairs = [];
+  let checked = 0;
   for (const comment of candidates) {
     if (!comment.replyToken) continue;
     const replyPage = await fetchNext({ continuation: comment.replyToken }, visitorData);
+    checked++;
     if (!replyPage) continue;
     const replies = parseCommentPage(replyPage).comments
       .map((reply) => ({
@@ -446,19 +455,23 @@ async function buildComments(id, channelId) {
         isOwner: (Boolean(channelId) && reply.channelId === channelId) || reply.isOwner,
       }))
       .filter((reply) => reply.text && reply.text !== comment.text);
-    pairs.push({ question: comment.text, author: comment.author, replies });
+    const fromPublisher = replies.filter((reply) => reply.isOwner);
+    if (!fromPublisher.length) continue;
+    pairs.push({ question: comment.text, author: comment.author, replies: fromPublisher });
   }
 
-  const limited = hasMore || withReplies.length > candidates.length || pairs.length < candidates.length;
+  const limited = hasMore || withReplies.length > candidates.length;
   return {
     id,
     pairs,
     scanned: top.length,
     limited,
     blocked: false,
-    notice: limited
-      ? `Only the first ${top.length} comments and ${pairs.length} reply threads could be read. YouTube can hide or block comments.`
-      : null,
+    notice: !pairs.length
+      ? `No reply from the video's publisher was found in the first ${top.length} comments (${checked} threads checked).`
+      : limited
+        ? `Only the first ${top.length} comments and ${checked} reply threads were checked. A publisher answer may be further down.`
+        : null,
   };
 }
 
@@ -478,7 +491,7 @@ async function getComments(id, channelId) {
   }
 
   const data = await buildComments(id, channelId);
-  if (cache && !data.blocked && data.pairs.length > 0) {
+  if (cache && !data.blocked) {
     try {
       await cache.put(cacheUrl, new Response(JSON.stringify({ cachedAt: Date.now(), data }), {
         headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=21600' },

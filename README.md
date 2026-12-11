@@ -26,7 +26,7 @@ Wrangler will ask you to log in once. The Worker serves `public/` as static asse
 1. The browser sends the video URL to `GET /api/video?url=…&lang=…`.
 2. The Worker calls YouTube's public player endpoint with an Android client context and no API key. That response carries the title, description, duration, and available caption tracks.
 3. If a caption track exists, the Worker fetches its timed text and parses each cue into `{ startMs, durMs, text }`.
-4. Separately, `GET /api/comments?url=…&channel=…` calls YouTube's internal `next` endpoint for the first two pages of comments. Only comments that have replies are kept, and the first page of each reply thread is fetched. Replies from the channel owner are flagged by matching the video's channel ID.
+4. Separately, `GET /api/comments?url=…&channel=…` calls YouTube's internal `next` endpoint for the first two pages of comments. Threads are checked in question-first order; a comment is kept only if the video's publisher replied to it, and only the publisher's own replies are included.
 5. The browser fetches the thumbnail directly from `i.ytimg.com` (with `/api/thumb` as a fallback), builds the files with `fflate`, and downloads the ZIP.
 
 The archive can contain:
@@ -38,9 +38,9 @@ The archive can contain:
 | `description.txt` | Full video description |
 | `transcript.txt` | Plain text with `[hh:mm:ss]` timestamps |
 | `transcript.srt` | SubRip cues, usable in video players |
-| `qa.txt` | Commented questions and their replies; owner answers marked |
+| `qa.txt` | Questions with answers from the video publisher, and nothing else |
 
-Choose the transcript language from the dropdown after extraction. If a video has no captions or no commented questions, the other files still download. Q&A is best effort: up to ~40 top comments and 8 reply threads, and YouTube can hide or block comments from a server address.
+Choose the transcript language from the dropdown after extraction. If a video has no captions or no publisher answers, the other files still download. Q&A is best effort: up to ~40 top comments and 8 reply threads are checked, question-like comments first, and YouTube can hide or block comments from a server address.
 
 ## Why no YouTube Data API
 

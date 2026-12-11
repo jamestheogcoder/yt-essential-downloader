@@ -117,7 +117,7 @@ async function readJson(response) {
 }
 
 function qaText(qa) {
-  if (!qa || !qa.pairs.length) return 'No comments with replies were available for this video.\n';
+  if (!qa || !qa.pairs.length) return 'No comments answered by the video publisher were found.\n';
   return qa.pairs.map((pair) => {
     const lines = [`Q: ${pair.question}`];
     for (const reply of pair.replies) {
