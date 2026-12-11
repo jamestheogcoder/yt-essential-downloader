@@ -22,9 +22,12 @@ const transcriptList = document.getElementById('transcript-lines');
 const noTranscript = document.getElementById('no-transcript');
 const extractionNotice = document.getElementById('extraction-notice');
 const manifest = document.getElementById('manifest');
+const qa = document.getElementById('qa');
+const qaList = document.getElementById('qa-list');
+const qaNotice = document.getElementById('qa-notice');
 
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
-const state = { data: null, thumbBlob: null, thumbUrl: null, busy: false };
+const state = { data: null, qa: null, thumbBlob: null, thumbUrl: null, busy: false };
 
 function videoIdFrom(value) {
   const raw = String(value || '').trim();
@@ -103,6 +106,64 @@ function srtText(data) {
   return data.transcript.map((line, index) => `${index + 1}\n${srtStamp(line.startMs)} --> ${srtStamp(line.startMs + line.durMs)}\n${line.text}\n`).join('\n');
 }
 
+async function readJson(response) {
+  const text = await response.text();
+  if (!text.trim()) throw new Error('The server returned an empty response. Try again in a minute.');
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error('The response could not be read. Try again in a minute.');
+  }
+}
+
+function qaText(qa) {
+  if (!qa || !qa.pairs.length) return 'No comments with replies were available for this video.\n';
+  return qa.pairs.map((pair) => {
+    const lines = [`Q: ${pair.question}`];
+    for (const reply of pair.replies) {
+      lines.push(`${reply.isOwner ? 'A (channel owner): ' : 'A: '}${reply.text}`);
+    }
+    return lines.join('\n');
+  }).join('\n\n') + '\n';
+}
+
+async function loadComments(data) {
+  if (state.qa?.id === data.id) return;
+  state.qa = { id: data.id, pairs: [], notice: null };
+  try {
+    const params = new URLSearchParams({ url: data.id, channel: data.channelId || '' });
+    const response = await fetch(`/api/comments?${params}`);
+    const result = await readJson(response);
+    if (!response.ok) throw new Error(result.error || 'Comments unavailable.');
+    state.qa = result;
+  } catch {
+    state.qa = { id: data.id, pairs: [], notice: 'Comments could not be loaded for this video. Everything else is still ready.' };
+  }
+}
+
+function renderQa() {
+  qaList.replaceChildren();
+  const pairs = state.qa?.pairs || [];
+  for (const pair of pairs) {
+    const item = document.createElement('li');
+    const question = document.createElement('span');
+    question.className = 'qa-q';
+    question.textContent = `Q: ${pair.question}`;
+    item.append(question);
+    for (const reply of pair.replies) {
+      const answer = document.createElement('span');
+      answer.className = 'qa-a';
+      answer.dataset.owner = String(Boolean(reply.isOwner));
+      answer.textContent = `${reply.isOwner ? 'A (channel owner): ' : 'A: '}${reply.text}`;
+      item.append(answer);
+    }
+    qaList.append(item);
+  }
+  qa.hidden = pairs.length === 0;
+  qaNotice.hidden = !state.qa?.notice;
+  qaNotice.textContent = state.qa?.notice || '';
+}
+
 function chosenParts() {
   return new Set([...form.querySelectorAll('input[name="part"]:checked')].map((input) => input.value));
 }
@@ -115,6 +176,7 @@ function fileSizes(data) {
     'description.txt': encode(`${data.description}\n`),
     'transcript.txt': encode(transcriptText(data)),
     'transcript.srt': encode(srtText(data)),
+    'qa.txt': encode(qaText(state.qa)),
   };
 }
 
@@ -124,6 +186,7 @@ const MANIFEST_FILES = [
   ['description.txt', 'description'],
   ['transcript.txt', 'transcript'],
   ['transcript.srt', 'srt'],
+  ['qa.txt', 'qa'],
 ];
 
 function renderManifest(data) {
@@ -216,6 +279,7 @@ function render(data) {
   titleEl.textContent = data.title;
   descEl.textContent = data.description || 'No description was provided for this video.';
   renderTranscript(data);
+  renderQa();
   renderManifest(data);
 }
 
@@ -239,12 +303,13 @@ async function extract() {
   try {
     const params = new URLSearchParams({ url: urlInput.value.trim(), lang: language.value });
     const response = await fetch(`${form.dataset.endpoint}?${params}`);
-    const data = await response.json();
+    const data = await readJson(response);
     if (!response.ok) throw new Error(data.error || 'Extraction failed. Try again in a minute.');
     state.data = data;
     populateLanguages(data);
     render(data);
-    await loadThumbnail(data);
+    await Promise.all([loadThumbnail(data), loadComments(data)]);
+    renderQa();
     renderManifest(data);
     setPrimary('download');
     downloadBtn.disabled = false;
@@ -279,6 +344,7 @@ async function download() {
     if (parts.has('description')) files['description.txt'] = strToU8(`${state.data.description}\n`);
     if (parts.has('transcript')) files['transcript.txt'] = strToU8(transcriptText(state.data));
     if (parts.has('srt')) files['transcript.srt'] = strToU8(srtText(state.data));
+    if (parts.has('qa')) files['qa.txt'] = strToU8(qaText(state.qa));
     if (parts.has('thumbnail') && state.thumbBlob) {
       files['thumbnail.jpg'] = new Uint8Array(await state.thumbBlob.arrayBuffer());
     }

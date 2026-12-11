@@ -85,6 +85,11 @@ main { padding-block: var(--space-xl) var(--space-3xl); }
 .transcript ol { list-style: none; margin: 0; padding: 0; }
 .transcript li { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: var(--space-md); padding-block: var(--space-xs); border-bottom: var(--rule-hair) solid var(--color-rule-2); font-size: var(--text-sm); color: var(--color-ink-2); scroll-snap-align: start; }
 .transcript time { font-family: var(--font-outlier); font-variant-numeric: tabular-nums; color: var(--color-muted); }
+.qa li { display: block; }
+.qa__title { margin: 0 0 var(--space-xs); font-size: var(--text-sm); font-weight: 500; color: var(--color-ink-2); }
+.qa-q { display: block; color: var(--color-ink); }
+.qa-a { display: block; padding-left: var(--space-md); color: var(--color-ink-2); overflow-wrap: anywhere; }
+.qa-a[data-owner="true"] { color: var(--color-accent); }
 .manifest li { display: flex; justify-content: space-between; gap: var(--space-md); padding-block: var(--space-xs); border-bottom: var(--rule-hair) solid var(--color-rule-2); font-family: var(--font-outlier); font-size: var(--text-sm); color: var(--color-ink-2); }
 .manifest .size { color: var(--color-muted); }
 

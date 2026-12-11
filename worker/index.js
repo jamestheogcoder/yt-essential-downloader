@@ -1,4 +1,8 @@
 const PLAYER_ENDPOINT = 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false';
+const INNERTUBE_KEY = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
+const NEXT_ENDPOINT = `https://www.youtube.com/youtubei/v1/next?key=${INNERTUBE_KEY}&prettyPrint=false`;
+const MAX_COMMENT_PAGES = 2;
+const MAX_REPLY_THREADS = 8;
 const CAPTION_UA = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_4) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/85.0.4183.83 Safari/537.36,gzip(gfe)';
 const PLAYER_CLIENTS = [
   {
@@ -20,7 +24,7 @@ const PLAYER_CLIENTS = [
     extra: {},
   },
 ];
-const CACHE_NAME = 'yt-essentials-v2';
+const CACHE_NAME = 'yt-essentials-v9';
 const TTL_MS = 6 * 60 * 60 * 1000;
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 
@@ -83,6 +87,143 @@ function decodeEntities(text) {
     .replace(/&nbsp;/g, ' ')
     .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
     .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)));
+}
+
+function walkJson(node, visit) {
+  if (!node || typeof node !== 'object') return;
+  if (Array.isArray(node)) {
+    for (const item of node) walkJson(item, visit);
+    return;
+  }
+  visit(node);
+  for (const value of Object.values(node)) walkJson(value, visit);
+}
+
+function textFrom(value) {
+  if (typeof value === 'string') return value;
+  if (!value || typeof value !== 'object') return '';
+  if (typeof value.simpleText === 'string') return value.simpleText;
+  if (Array.isArray(value.runs)) return value.runs.map((run) => run.text || '').join('');
+  if (typeof value.content === 'string') return value.content;
+  if (typeof value.text === 'string') return value.text;
+  for (const key of ['content', 'text', 'value']) {
+    if (value[key] && typeof value[key] === 'object') {
+      const nested = textFrom(value[key]);
+      if (nested) return nested;
+    }
+  }
+  return '';
+}
+
+function collectTokens(node) {
+  const tokens = [];
+  walkJson(node, (obj) => {
+    const token = obj.continuationCommand?.token;
+    if (typeof token === 'string' && token && !tokens.includes(token)) tokens.push(token);
+  });
+  return tokens;
+}
+
+// Continuation tokens are URL-encoded protobuf strings with base64 fields;
+// decode the readable parts so the section and reply tokens can be identified.
+function decodeTokenText(token) {
+  let out = token;
+  try { out = decodeURIComponent(token); } catch { /* keep original */ }
+  const readable = out.split(/[^A-Za-z0-9+/=]+/).map((part) => {
+    if (part.length < 8) return '';
+    try { return atob(part); } catch { return ''; }
+  });
+  return `${out} ${readable.join(' ')}`.toLowerCase();
+}
+
+function countFrom(value) {
+  const number = Number(String(textFrom(value) || '').replace(/[^0-9]/g, ''));
+  return Number.isFinite(number) ? number : 0;
+}
+
+// A comments response mixes lightweight commentViewModel shells with the real
+// text in commentEntityPayload mutations. Join them by comment id so both the
+// current and the older commentRenderer shapes are handled.
+function parseCommentPage(page) {
+  const entities = new Map();
+  walkJson(page, (obj) => {
+    const payload = obj.commentEntityPayload;
+    if (!payload) return;
+    const props = payload.properties || {};
+    const id = props.commentId || payload.key;
+    if (!id || entities.has(id)) return;
+    const author = payload.author || props.author || {};
+    const toolbar = payload.toolbar || props.toolbar || {};
+    entities.set(id, {
+      id,
+      text: textFrom(props.content) || textFrom(payload.content),
+      author: textFrom(author.displayName) || textFrom(author.name) || textFrom(props.authorButtonA11y),
+      channelId: author.channelId || author.browseEndpoint?.browseId || null,
+      replyCount: countFrom(toolbar.replyCount ?? props.replyCount ?? props.replyCountText),
+      isOwner: Boolean(author.isCreator || author.isOwner),
+    });
+  });
+
+  const comments = [];
+  const seen = new Set();
+  const add = (comment) => {
+    if (!comment.text) return;
+    const key = comment.id || comment.text;
+    if (seen.has(key)) return;
+    seen.add(key);
+    comments.push(comment);
+  };
+
+  walkJson(page, (obj) => {
+    const thread = obj.commentThreadRenderer;
+    if (!thread) return;
+    const viewModel = thread.commentViewModel?.commentViewModel || thread.commentViewModel;
+    const renderer = thread.comment?.commentRenderer;
+    const id = viewModel?.commentId || renderer?.commentId;
+    const entity = id ? entities.get(id) : null;
+    const tokens = collectTokens(thread);
+    add({
+      id,
+      text: entity?.text || textFrom(renderer?.contentText),
+      author: entity?.author || textFrom(renderer?.authorText),
+      channelId: entity?.channelId || renderer?.authorEndpoint?.browseEndpoint?.browseId || null,
+      replyCount: entity?.replyCount ?? countFrom(renderer?.replyCountText),
+      replyToken: tokens.find((token) => decodeTokenText(token).includes('comment-replies')) || tokens[0] || null,
+      isOwner: Boolean(entity?.isOwner),
+    });
+  });
+
+  walkJson(page, (obj) => {
+    const viewModel = obj.commentViewModel;
+    if (!viewModel) return;
+    const inner = viewModel.commentViewModel || viewModel;
+    const entity = inner.commentId ? entities.get(inner.commentId) : null;
+    if (entity) add({ ...entity, replyToken: null });
+  });
+
+  walkJson(page, (obj) => {
+    const renderer = obj.commentRenderer;
+    if (!renderer) return;
+    add({
+      id: renderer.commentId,
+      text: textFrom(renderer.contentText),
+      author: textFrom(renderer.authorText),
+      channelId: renderer.authorEndpoint?.browseEndpoint?.browseId || null,
+      replyCount: countFrom(renderer.replyCountText),
+      replyToken: collectTokens(renderer)[0] || null,
+      isOwner: false,
+    });
+  });
+
+  const replyTokens = new Set(comments.map((comment) => comment.replyToken).filter(Boolean));
+  const pageTokens = collectTokens(page);
+  const pageToken = pageTokens.find((token) => decodeTokenText(token).includes('get_ranked_streams'))
+    || pageTokens.find((token) => {
+      if (replyTokens.has(token)) return false;
+      const text = decodeTokenText(token);
+      return !text.includes('comment-replies') && !text.includes('comments-section');
+    }) || null;
+  return { comments, pageToken };
 }
 
 function parseCaptions(xml) {
@@ -227,6 +368,128 @@ async function resolvePlayer(id) {
   throw new ApiError(404, 'This video is not available.');
 }
 
+async function fetchNext(body, visitorData) {
+  const client = PLAYER_CLIENTS[2];
+  const contextClient = { clientName: client.name, clientVersion: client.version, hl: 'en', gl: 'US' };
+  if (visitorData) contextClient.visitorData = visitorData;
+  const response = await fetch(NEXT_ENDPOINT, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'user-agent': client.ua,
+      'x-youtube-client-name': '1',
+      'x-youtube-client-version': client.version,
+    },
+    body: JSON.stringify({
+      context: { client: contextClient, user: {} },
+      contentCheckOk: true,
+      racyCheckOk: true,
+      ...body,
+    }),
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!response.ok) return null;
+  return response.json().catch(() => null);
+}
+
+async function buildComments(id, channelId) {
+  const empty = { id, pairs: [], scanned: 0, limited: false, blocked: false, notice: null };
+  const first = await fetchNext({ videoId: id });
+  if (!first) {
+    return { ...empty, limited: true, blocked: true, notice: 'Comments could not be loaded right now. Everything else is still ready.' };
+  }
+  if (looksBlocked(first.playabilityStatus) || first.error) {
+    return { ...empty, limited: true, blocked: true, notice: 'YouTube blocked the comment request from this server. Everything else is still ready.' };
+  }
+
+  const visitorData = first.responseContext?.visitorData || null;
+  const sectionToken = collectTokens(first).find((token) => decodeTokenText(token).includes('comments-section')) || null;
+  if (!sectionToken) return { ...empty, limited: true, notice: 'This video has no comments available.' };
+
+  let page = await fetchNext({ continuation: sectionToken }, visitorData);
+  if (!page) {
+    return { ...empty, limited: true, blocked: true, notice: 'Comments could not be loaded right now. Everything else is still ready.' };
+  }
+
+  const top = [];
+  const seen = new Set();
+  let pageToken = null;
+  let hasMore = false;
+  for (let index = 0; index < MAX_COMMENT_PAGES; index++) {
+    const parsed = parseCommentPage(page);
+    for (const comment of parsed.comments) {
+      const key = comment.id || comment.text;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      top.push(comment);
+    }
+    pageToken = parsed.pageToken;
+    if (!pageToken) break;
+    hasMore = true;
+    if (index === MAX_COMMENT_PAGES - 1) break;
+    const nextPage = await fetchNext({ continuation: pageToken }, visitorData);
+    if (!nextPage) break;
+    page = nextPage;
+  }
+
+  const withReplies = top.filter((comment) => comment.replyCount > 0 || comment.replyToken);
+  const candidates = withReplies.slice(0, MAX_REPLY_THREADS);
+  const pairs = [];
+  for (const comment of candidates) {
+    if (!comment.replyToken) continue;
+    const replyPage = await fetchNext({ continuation: comment.replyToken }, visitorData);
+    if (!replyPage) continue;
+    const replies = parseCommentPage(replyPage).comments
+      .map((reply) => ({
+        text: reply.text,
+        author: reply.author,
+        isOwner: (Boolean(channelId) && reply.channelId === channelId) || reply.isOwner,
+      }))
+      .filter((reply) => reply.text && reply.text !== comment.text);
+    pairs.push({ question: comment.text, author: comment.author, replies });
+  }
+
+  const limited = hasMore || withReplies.length > candidates.length || pairs.length < candidates.length;
+  return {
+    id,
+    pairs,
+    scanned: top.length,
+    limited,
+    blocked: false,
+    notice: limited
+      ? `Only the first ${top.length} comments and ${pairs.length} reply threads could be read. YouTube can hide or block comments.`
+      : null,
+  };
+}
+
+async function getComments(id, channelId) {
+  const cacheUrl = new URL(`/api/comments?id=${encodeURIComponent(id)}`, 'https://cache.local');
+  let cache;
+  try {
+    cache = await caches.open(CACHE_NAME);
+    const hit = await cache.match(cacheUrl);
+    if (hit) {
+      const cached = await hit.json();
+      if (Date.now() - cached.cachedAt < TTL_MS) return { data: cached.data, cached: true };
+      await cache.delete(cacheUrl);
+    }
+  } catch {
+    cache = null;
+  }
+
+  const data = await buildComments(id, channelId);
+  if (cache && !data.blocked && data.pairs.length > 0) {
+    try {
+      await cache.put(cacheUrl, new Response(JSON.stringify({ cachedAt: Date.now(), data }), {
+        headers: { 'content-type': 'application/json', 'cache-control': 'public, max-age=21600' },
+      }));
+    } catch {
+      // A full cache must never break an extraction.
+    }
+  }
+  return { data, cached: false };
+}
+
 async function fetchCaptions(track) {
   let captionUrl;
   try {
@@ -261,6 +524,7 @@ async function buildPayload(id, requestedLang) {
     title: details.title,
     description: details.shortDescription || '',
     author: details.author || '',
+    channelId: details.channelId || '',
     lengthSeconds: Number(details.lengthSeconds) || 0,
     thumbnail: `https://i.ytimg.com/vi/${id}/maxresdefault.jpg`,
     tracks: tracks.map((item) => ({
@@ -317,6 +581,25 @@ async function handleVideo(request, url) {
   }
 }
 
+async function handleComments(url) {
+  const id = videoIdFrom(url.searchParams.get('url') || url.searchParams.get('id'));
+  if (!id) return json({ error: 'That link does not look like a YouTube video. Paste a full video URL or an 11-character video ID.' }, 400);
+  const channelId = (url.searchParams.get('channel') || '').slice(0, 64);
+  try {
+    const { data, cached } = await getComments(id, channelId);
+    return json(data, 200, { 'x-cache': cached ? 'HIT' : 'MISS' });
+  } catch {
+    return json({
+      id,
+      pairs: [],
+      scanned: 0,
+      limited: true,
+      blocked: false,
+      notice: 'Comments could not be loaded right now. Everything else is still ready.',
+    });
+  }
+}
+
 async function handleThumbnail(url) {
   const id = videoIdFrom(url.searchParams.get('id'));
   if (!id) return json({ error: 'Invalid video ID.' }, 400);
@@ -354,9 +637,14 @@ async function handleThumbnail(url) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.pathname === '/api/video') return handleVideo(request, url);
-    if (url.pathname === '/api/thumb') return handleThumbnail(url);
-    if (url.pathname.startsWith('/api/')) return json({ error: 'Unknown endpoint.' }, 404);
+    try {
+      if (url.pathname === '/api/video') return handleVideo(request, url);
+      if (url.pathname === '/api/comments') return handleComments(url);
+      if (url.pathname === '/api/thumb') return handleThumbnail(url);
+      if (url.pathname.startsWith('/api/')) return json({ error: 'Unknown endpoint.' }, 404);
+    } catch (error) {
+      return json({ error: 'This request could not be completed. Try again in a minute.' }, 500);
+    }
     return env.ASSETS.fetch(request);
   },
 };

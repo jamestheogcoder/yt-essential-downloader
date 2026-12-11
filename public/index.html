@@ -54,6 +54,7 @@
             <label class="choice"><input type="checkbox" name="part" value="description" checked><span>Description</span><span class="choice__ext">txt</span></label>
             <label class="choice"><input type="checkbox" name="part" value="transcript" checked><span>Transcript</span><span class="choice__ext">txt</span></label>
             <label class="choice"><input type="checkbox" name="part" value="srt" checked><span>Subtitles</span><span class="choice__ext">srt</span></label>
+            <label class="choice"><input type="checkbox" name="part" value="qa" checked><span>Questions &amp; answers</span><span class="choice__ext">txt</span></label>
           </fieldset>
 
           <button id="download-btn" class="btn btn--quiet" type="button" disabled>Download .zip</button>
@@ -74,6 +75,7 @@
             <li>description.txt</li>
             <li>transcript.txt</li>
             <li>transcript.srt</li>
+            <li>qa.txt</li>
           </ul>
           <p class="state__foot">Paste a link to fill these slots.</p>
         </div>
@@ -85,7 +87,7 @@
           <div class="skeleton skeleton--row"></div>
           <div class="skeleton skeleton--row"></div>
           <div class="skeleton skeleton--row"></div>
-          <p class="state__foot">Reading the video and its caption track…</p>
+          <p class="state__foot">Reading the video, its captions and commented questions…</p>
         </div>
 
         <div class="state state--error" data-state="error" hidden>
@@ -109,6 +111,11 @@
           </div>
           <p id="no-transcript" class="note" hidden>No captions were offered for this video. The other files are still ready.</p>
           <p id="extraction-notice" class="note" hidden></p>
+          <div class="transcript qa" id="qa" hidden>
+            <p class="qa__title">Commented questions and their replies</p>
+            <ol id="qa-list"></ol>
+          </div>
+          <p id="qa-notice" class="note" hidden></p>
           <ul class="manifest" id="manifest" aria-label="Files in the archive"></ul>
         </div>
       </section>
